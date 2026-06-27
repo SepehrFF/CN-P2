@@ -47,7 +47,15 @@ Validates Out-of-Order buffering and Checksum validation.
 
 ## 🔒 Verifying Data Integrity
 After tests are complete, verify the SHA-256 hashes to prove 100% reliability.
-* **Windows:** `CertUtil -hashfile input.bin SHA256`
-* **Linux:** `sha256sum input.bin received_t*.bin`
+* **Windows:**
+`CertUtil -hashfile input.bin SHA256`
+`CertUtil -hashfile received_t1.bin SHA256`
+`CertUtil -hashfile received_t2.bin SHA256`
+`CertUtil -hashfile received_t3.bin SHA256`
+* **Linux:**
+`sha256sum input.bin received_t*.bin`
+`sha256sum received_t1.bin received_t1*.bin`
+`sha256sum received_t2.bin received_t2*.bin`
+`sha256sum received_t3.bin received_t3*.bin`
 
 All output files will have the exact same hash as the source `input.bin`.
