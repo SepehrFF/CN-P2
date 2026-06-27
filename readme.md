@@ -1,183 +1,53 @@
-**بخش ۸: خروجی‌های الزامی - فایل README.md**
-
-
-```markdown
 # Lite-RTP: Object-Oriented Reliable Transport Protocol over UDP
 
-Lite-RTP is a custom, application-layer transport protocol built on top of raw UDP. It introduces essential TCP-like features including **reliable delivery, sliding-window flow control, per-packet retransmission timers, cumulative acknowledgments, out-of-order buffering, and connection teardown**. 
+Lite-RTP is a custom, application-layer transport protocol built on top of raw UDP. It implements essential TCP-like reliability features to guarantee 100% data integrity over lossy networks.
 
-Unlike procedural alternatives, this implementation utilizes a robust **Object-Oriented Programming (OOP)** architecture to encapsulate packet serialization, network states, and error resilience.
-
----
-
-## 1. Project Directory Structure
-
-
-```
-
-.
-├── rtp_packet.py      # OOP Packet layout, Internet checksum, encode/decode routines
-├── rtp_receiver.py    # Receiver class: handles out-of-order buffering and cumulative ACKs
-├── rtp_sender.py      # Sender class: manages sliding window, per-packet timers, and FIN
-└── lossy_proxy.py     # Network impairment emulator (Loss, Dup, Reorder, Corrupt, Delay)
-
-```
+## 🧠 Code Architecture (How it Works)
+The protocol is heavily Object-Oriented (OOP) to encapsulate logic and states cleanly:
+* **`rtp_packet.py`:** Defines the 13-byte custom header (`>HBHHHHH`). It handles encoding, decoding, and computing the Internet Checksum to detect corrupted bits.
+* **`rtp_receiver.py`:** Listens for packets. It uses an Out-of-Order Buffer (`packet_buffer`) to store packets that arrive early, ensuring data is written to the file sequentially. It strictly sends Cumulative ACKs.
+* **`rtp_sender.py`:** Implements a Sliding Window (Size = 7) and a Go-Back-N (GBN) retransmission logic. It tracks `in_flight_packets` and uses a timer (`Timeout`) to retransmit lost segments.
+* **`lossy_proxy.py`:** Acts as a malicious middleman to artificially drop, delay, duplicate, and corrupt packets for testing purposes.
 
 ---
 
-## 2. Protocol Specifications
+## 🚀 How to Run the Tests
 
-### 2.1 Packet Header Layout (13-Byte Wire Format)
-Every segment encapsulates a tight 13-byte header serialized using Python's standard `struct` library (`>HBHHHHH` format string):
+First, generate a 1MB dummy file for testing.
+* **Windows (PowerShell):** `fsutil file createnew input.bin 1048576`
+* **Linux/macOS:** `head -c 1048576 /dev/urandom > input.bin`
 
+Open **three separate terminals** and run the commands in the order provided for each scenario.
 
-```
+### 🟢 Scenario 1: Ideal Network (No Drops)
+Validates baseline performance in a perfect network.
+1. `python rtp_receiver.py 9000 received_t1.bin`
+2. `python lossy_proxy.py 8000 127.0.0.1 9000 --loss 0 --dup 0 --reorder 0 --corrupt 0 --delay 0`
+3. `python rtp_sender.py 127.0.0.1 8000 input.bin`
 
-0               1               2               3
-0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-+---------------+-------+-------------------------------+
-| Magic = 0xCAFE| Type  | Sequence Number               |
-+---------------+-------+-------------------------------+
-| Ack Number    | Payload Length | Window Size          |
-+---------------+----------------+----------------------+
-| Checksum      | Payload (<= 1000 bytes) ...           |
-+---------------+---------------------------------------+
+**Expected Output:** Transfer finishes in under 2 seconds. No timeouts.
 
-```
+### 🟡 Scenario 2: Lossy Network (10% Packet Loss + Delay)
+Validates the Retransmission Timer (RTO) mechanism.
+1. `python rtp_receiver.py 9000 received_t2.bin`
+2. `python lossy_proxy.py 8000 127.0.0.1 9000 --loss 0.10 --delay 0.2`
+3. `python rtp_sender.py 127.0.0.1 8000 input.bin`
 
-### 2.2 Architectural Highlights
-* **Cumulative ACK Policy:** The receiver strictly requests the *next expected in-order segment* (`expected_sequence`). If drops occur, duplicate ACKs alert the sender.
-* **Out-of-Order Buffering:** Non-contiguous packets falling within the receiving window are held securely in memory (`packet_buffer`) and flushed sequentially to disk as gaps fill.
-* **Robust Exception Layer:** The implementation actively catches and dampens host-level network signals (e.g., Windows socket resets like `ConnectionResetError / WinError 10054`), shifting reliability logic entirely to the protocol's transport layer.
+**Expected Output & Reason:** The sender terminal will print multiple `[!] Timeout on seq X. Retransmitting.` messages. This is the intended behavior. The proxy drops 10% of packets, causing the sender's timer to expire and trigger a retransmission. The transfer will take 1-3 minutes to complete. Do not interrupt it.
 
----
+### 🔴 Scenario 3: Complete Network Chaos (Loss + Dup + Reorder + Corrupt)
+Validates Out-of-Order buffering and Checksum validation.
+1. `python rtp_receiver.py 9000 received_t3.bin`
+2. `python lossy_proxy.py 8000 127.0.0.1 9000 --loss 0.10 --dup 0.05 --reorder 0.10 --corrupt 0.05 --delay 0.2`
+3. `python rtp_sender.py 127.0.0.1 8000 input.bin`
 
-## 3. Environment Prerequisites
-* **Python 3.8+** (Standard library only; no external dependencies required).
-* Works natively across **Windows**, **Linux**, and **macOS**.
-
----
-
-## 4. Operational Guide & Testing Scenarios
-
-Before launching tests, generate a standard 1 MiB testing file in your working directory.
-* **On Windows (PowerShell):**
-  ```powershell
-  fsutil file createnew input.bin 1048576
-
-```
-
-* **On Linux / macOS (Terminal):**
-```bash
-head -c 1048576 /dev/urandom > input.bin
-
-```
-
-
-
-Always perform execution using three distinct terminal windows in the precise order specified below.
-
-### 🟢 Test Scenario 1: Ideal Link Baseline (No Impairments)
-
-Validates protocol performance over a perfect relay network.
-
-1. **Terminal 1 (Receiver):**
-```bash
-python rtp_receiver.py 9000 received_t1.bin
-
-```
-
-
-2. **Terminal 2 (Proxy):**
-```bash
-python lossy_proxy.py 8000 127.0.0.1 9000 --loss 0 --dup 0 --reorder 0 --corrupt 0 --delay 0
-
-```
-
-
-3. **Terminal 3 (Sender):**
-```bash
-python rtp_sender.py 127.0.0.1 8000 input.bin
-
-```
-
-
-
-### 🟡 Test Scenario 2: Drop & Latency Stress (10% Loss + 200ms Delay)
-
-Validates the sender's per-packet retransmission timeout (`RTO = 500ms`) mechanics.
-
-1. **Terminal 1 (Receiver):**
-```bash
-python rtp_receiver.py 9000 received_t2.bin
-
-```
-
-
-2. **Terminal 2 (Proxy):**
-```bash
-python lossy_proxy.py 8000 127.0.0.1 9000 --loss 0.10 --delay 0.2
-
-```
-
-
-3. **Terminal 3 (Sender):**
-```bash
-python rtp_sender.py 127.0.0.1 8000 input.bin
-
-```
-
-
-
-### 🔴 Test Scenario 3: Complete Network Chaos (Combined Impairments)
-
-Validates Internet Checksum integrity, duplicate discarding, and out-of-order assembly.
-
-1. **Terminal 1 (Receiver):**
-```bash
-python rtp_receiver.py 9000 received_t3.bin
-
-```
-
-
-2. **Terminal 2 (Proxy):**
-```bash
-python lossy_proxy.py 8000 127.0.0.1 9000 --loss 0.10 --dup 0.05 --reorder 0.10 --corrupt 0.05 --delay 0.2
-
-```
-
-
-3. **Terminal 3 (Sender):**
-```bash
-python rtp_sender.py 127.0.0.1 8000 input.bin
-
-```
-
-
+**Expected Output & Reason:** Similar to Test 2, numerous timeouts will occur. The receiver will silently drop corrupted packets (caught by Checksum) and buffer out-of-order packets. Once `[+] Received FINACK` appears, the transfer is complete.
 
 ---
 
-## 5. Verifying Integrity (Hash Evaluation)
+## 🔒 Verifying Data Integrity
+After tests are complete, verify the SHA-256 hashes to prove 100% reliability.
+* **Windows:** `CertUtil -hashfile input.bin SHA256`
+* **Linux:** `sha256sum input.bin received_t*.bin`
 
-Upon a successful termination status (`[+] Received FINACK. Transfer complete.`), verify that the generated outputs are byte-for-byte identical to your original source binary.
-
-* **On Windows (PowerShell):**
-```powershell
-CertUtil -hashfile input.bin SHA256
-CertUtil -hashfile received_t1.bin SHA256
-CertUtil -hashfile received_t2.bin SHA256
-CertUtil -hashfile received_t3.bin SHA256
-
-```
-
-
-* **On Linux / macOS (Terminal):**
-```bash
-sha256sum input.bin received_t1.bin received_t2.bin received_t3.bin
-
-```
-
-
-
-*All hashes must match perfectly, yielding a `hash_match = YES` evaluation status.*
-
+All output files will have the exact same hash as the source `input.bin`.
